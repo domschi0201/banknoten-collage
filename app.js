@@ -3,6 +3,11 @@
   const P = window.BNProcessing;
   const JPEG_QUALITY = 0.92;
 
+  // Einstellungen (bleiben auf dem Gerät gespeichert)
+  const settings = { margin: 3 };
+  try { Object.assign(settings, JSON.parse(localStorage.getItem('bn-settings') || '{}')); } catch (e) { /* egal */ }
+  const saveSettings = () => { try { localStorage.setItem('bn-settings', JSON.stringify(settings)); } catch (e) { /* egal */ } };
+
   const fresh = () => ({ src: null, hint: null, detection: null, quad: null, mode: null, cropped: null, out: null, rotation: 0, autoCrop: true });
   const state = { front: fresh(), back: fresh() };
   let collageBlob = null, collageUrl = null, collageGen = 0;
@@ -24,7 +29,7 @@
   function rebuild(side) {
     const st = state[side];
     if (!st.src) return;
-    st.cropped = st.autoCrop && st.quad ? P.warpQuad(st.src, st.quad, (st.detection && st.detection.bg) || [255, 255, 255]) : st.src;
+    st.cropped = st.autoCrop && st.quad ? P.warpQuad(st.src, st.quad, (st.detection && st.detection.bg) || [255, 255, 255], settings.margin / 100) : st.src;
     render(side);
     updateCollage();
   }
@@ -193,6 +198,15 @@
     $('#collage-img').removeAttribute('src');
     $('#result').hidden = true;
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  const marginInput = $('#margin'), marginVal = $('#margin-val');
+  const showMargin = () => { marginVal.textContent = String(settings.margin).replace('.', ',') + ' %'; };
+  marginInput.value = settings.margin; showMargin();
+  marginInput.addEventListener('input', () => { settings.margin = +marginInput.value; showMargin(); });
+  marginInput.addEventListener('change', () => {
+    settings.margin = +marginInput.value; saveSettings();
+    ['front', 'back'].forEach((side) => { if (state[side].src) rebuild(side); });
   });
 
   if ('serviceWorker' in navigator) {

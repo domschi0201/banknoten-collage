@@ -4,7 +4,7 @@
 
 const MAX_EDGE = 2000;        // Fotos werden auf diese maximale Kantenlänge verkleinert
 const DETECT_EDGE = 640;      // Arbeitsgröße für die Erkennung
-const CROP_MARGIN = 0.015;    // Rand um die erkannte Banknote (1,5 %)
+const CROP_MARGIN = 0.03;     // Standard-Rand um die erkannte Banknote (3 %), in den Einstellungen änderbar
 
 /* ---------- EXIF-Ausrichtung ---------- */
 
@@ -400,50 +400,111 @@ function edgeScore(G, ax, ay, bx, by, nx, ny) {
   return n > M / 2 ? s / n : 0;
 }
 
-// Zieht jede Seite auf die äußerste scharfe Kante in der Nähe (Schatten haben weiche Kanten).
-function snapQuad(q, G) {
+// Mittlere Farbe entlang einer Linie
+function lineColor(P, ax, ay, bx, by, t0 = 0.08, t1 = 0.92) {
+  const M = 40;
+  let r = 0, g = 0, bb = 0, n = 0;
+  for (let i = 0; i < M; i++) {
+    const t = t0 + (t1 - t0) * (i / (M - 1));
+    const x = Math.round(ax + (bx - ax) * t), y = Math.round(ay + (by - ay) * t);
+    if (x < 0 || y < 0 || x >= P.w || y >= P.h) continue;
+    const p = y * P.w + x;
+    r += P.r[p]; g += P.g[p]; bb += P.b[p]; n++;
+  }
+  return n > M / 2 ? [r / n, g / n, bb / n] : null;
+}
+
+// Abweichung vom Untergrund: Farbänderung und Aufhellen zählen voll, Abdunkeln (Schatten) wenig
+function colorDev(c, bg, wDark = 0.3) {
+  const nb = Math.hypot(bg[0], bg[1], bg[2]) || 1;
+  const k = (c[0] * bg[0] + c[1] * bg[1] + c[2] * bg[2]) / (nb * nb);
+  const ch = Math.hypot(c[0] - k * bg[0], c[1] - k * bg[1], c[2] - k * bg[2]);
+  const lum = k >= 1 ? (k - 1) * nb : (1 - k) * nb * wDark;
+  return Math.hypot(ch, lum);
+}
+
+// Zieht jede Seite auf die echte Papierkante: Linie von weit außen nach innen schieben, bis sie sich
+// vom Untergrund unterscheidet (findet auch hellen Papierrand auf hellem Tisch). Jede Seite wird in zwei
+// Hälften abgetastet (korrigiert den Winkel). Danach Feinabgleich an der stärksten Kante.
+function snapQuad(q, G, P) {
   const wq = Math.min(dist(q[0], q[1]), dist(q[3], q[2])), hq = Math.min(dist(q[0], q[3]), dist(q[1], q[2]));
   const R = Math.max(3, Math.round(0.05 * Math.min(wq, hq)));
+  const ROut = Math.max(R + 12, Math.round(Math.max(0.6 * Math.min(wq, hq), 0.4 * Math.max(wq, hq))));
   const lines = [];
-  let total = 0;
+  let total = 0, unsure = false;
   for (let k = 0; k < 4; k++) {
     const a = q[k], b = q[(k + 1) % 4];
     const L = dist(a, b);
     const dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L;
     const nx = dy, ny = -dx;                // nach außen (Ecken im Uhrzeigersinn)
-    const prof = [];
-    for (let d = -R; d <= R; d += 0.5) prof.push({ d, e: edgeScore(G, a[0] + nx * d, a[1] + ny * d, b[0] + nx * d, b[1] + ny * d, nx, ny) });
-    const emax = Math.max(...prof.map((p) => p.e));
-    if (emax <= 0) return { quad: q, edge: 0 };
-    // lokale Maxima über 55 % des Maximums → das äußerste nehmen
-    let pick = null;
-    for (let i = 0; i < prof.length; i++) {
-      const e = prof[i].e;
-      if (e < 0.55 * emax) continue;
-      if ((i > 0 && prof[i - 1].e > e) || (i < prof.length - 1 && prof[i + 1].e > e)) continue;
-      if (!pick || prof[i].d > pick.d) pick = prof[i];
+    const at = (d) => [a[0] + nx * d, a[1] + ny * d, b[0] + nx * d, b[1] + ny * d];
+    const ok = (d) => at(d).every((v, i) => v >= 0 && v < (i % 2 ? P.h : P.w));
+    let dOut = ROut;
+    while (dOut > R && !ok(dOut)) dOut -= 1;
+
+    const scan = (t0, t1) => {
+      const prof = [];
+      for (let d = dOut; d >= -R; d -= 1) { const c = lineColor(P, ...at(d), t0, t1); if (c) prof.push({ d, c }); }
+      if (prof.length <= 16 || dOut <= R + 8) return null;
+      const outerN = Math.max(6, Math.min(14, Math.floor(prof.length / 4)));
+      const ref = prof.slice(0, outerN);
+      const mean = [0, 1, 2].map((i) => ref.reduce((s, p) => s + p.c[i], 0) / ref.length);
+      const noise = Math.sqrt(ref.reduce((s, p) => s + colorDev(p.c, mean) ** 2, 0) / ref.length);
+      const thr = Math.max(5, 4 * noise);
+      for (let i = outerN; i < prof.length - 1; i++) {
+        const win = prof.slice(Math.max(0, i - 11), i - 3);
+        const bgc = [0, 1, 2].map((j) => win.reduce((s, p) => s + p.c[j], 0) / win.length);
+        if (colorDev(prof[i].c, bgc) > thr && colorDev(prof[i + 1].c, bgc) > thr) {
+          // Nur dunkler (Schatten?) → folgt innerhalb weniger Pixel eine echte Farb-/Helligkeitskante, ist das die Papierkante
+          if (colorDev(prof[i].c, bgc, 0) <= thr) {
+            for (let j = i + 1; j < Math.min(prof.length - 1, i + 11); j++) {
+              if (colorDev(prof[j].c, bgc, 0) > thr && colorDev(prof[j + 1].c, bgc, 0) > thr) return prof[j].d + 0.5;
+            }
+          }
+          return prof[i].d + 0.5;
+        }
+      }
+      return null;
+    };
+    const h1 = scan(0.06, 0.48), h2 = scan(0.52, 0.94);
+    let pickA = null, pickB = null;
+    if (h1 !== null && h2 !== null) {
+      if (Math.abs(h1 - h2) > 0.15 * L) {
+        // Hälften widersprechen sich stark: äußere Kante nehmen (lieber zu viel als zu wenig), Nutzer prüfen lassen
+        pickA = pickB = Math.max(h1, h2); unsure = true;
+      } else {
+        const slope = (h2 - h1) / 0.46;     // Offsets bei t=0.27 / t=0.73 → Endpunkte
+        pickA = h1 - slope * 0.27; pickB = h2 + slope * 0.27;
+      }
+    } else if (h1 !== null || h2 !== null) { pickA = pickB = (h1 !== null ? h1 : h2); unsure = true; }
+    if (pickA === null) {
+      // Fallback: stärkste Kante nahe der bisherigen Lage
+      let best = -1, pick = 0;
+      for (let d = -R; d <= R; d += 0.5) { const e = edgeScore(G, ...at(d), nx, ny); if (e > best) { best = e; pick = d; } }
+      pickA = pickB = pick;
     }
-    // Feinanpassung des Winkels
-    let best = { da: pick.d, db: pick.d, e: pick.e };
-    for (let da = pick.d - 2; da <= pick.d + 2; da += 0.5) for (let db = pick.d - 2; db <= pick.d + 2; db += 0.5) {
+    // Feinabgleich: Position und Winkel auf die stärkste Kante in ±2 px
+    let best = { da: pickA, db: pickB, e: -1 };
+    for (let da = pickA - 2; da <= pickA + 2; da += 0.5) for (let db = pickB - 2; db <= pickB + 2; db += 0.5) {
       const e = edgeScore(G, a[0] + nx * da, a[1] + ny * da, b[0] + nx * db, b[1] + ny * db, nx, ny);
       if (e > best.e) best = { da, db, e };
     }
-    total += best.e;
+    total += Math.max(0, best.e);
     const pa = [a[0] + nx * best.da, a[1] + ny * best.da], pb = [b[0] + nx * best.db, b[1] + ny * best.db];
     lines.push({ px: pa[0], py: pa[1], dx: pb[0] - pa[0], dy: pb[1] - pa[1] });
   }
+  const res = (quad) => ({ quad, edge: total / 4, unsure });
   const out = [];
   for (let k = 0; k < 4; k++) {
     const l1 = lines[(k + 3) % 4], l2 = lines[k];
     const cr = l1.dx * l2.dy - l1.dy * l2.dx;
-    if (Math.abs(cr) < 1e-9) return { quad: q, edge: total / 4 };
+    if (Math.abs(cr) < 1e-9) return res(q);
     const t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / cr;
     out.push([l1.px + t * l1.dx, l1.py + t * l1.dy]);
   }
   const diag = dist(q[0], q[2]);
-  for (let k = 0; k < 4; k++) if (dist(out[k], q[k]) > 0.1 * diag) return { quad: q, edge: total / 4 };
-  return isConvex(out) ? { quad: out, edge: total / 4 } : { quad: q, edge: total / 4 };
+  for (let k = 0; k < 4; k++) if (dist(out[k], q[k]) > 0.45 * diag) return res(q);
+  return isConvex(out) ? res(out) : res(q);
 }
 
 // Prüft einen Streifen direkt außerhalb jeder Seite: sieht er aus wie Untergrund (oder Schatten)?
@@ -707,7 +768,7 @@ function detectNote(src, opts = {}) {
   const G = gradients(P);
   const top = candidates.filter((c) => c.score > 0.2).slice(0, opts.fast ? 3 : 8);
   if (!top.length) top.push(candidates[0]);
-  for (const c of top) { const r = snapQuad(c.quad, G); c.quad = orderQuad(r.quad); c.edge = r.edge; }
+  for (const c of top) { const r = snapQuad(c.quad, G, P); c.quad = orderQuad(r.quad); c.edge = r.edge; c.unsure = !!r.unsure; }
   const emax = Math.max(1e-6, ...top.map((c) => c.edge));
   for (const c of top) c.rank = c.score * (0.6 + 0.4 * c.edge / emax);
   top.sort((a, b) => b.rank - a.rank);
@@ -719,7 +780,8 @@ function detectNote(src, opts = {}) {
   const outside = outsideLooksLikeBackground(best.quad, S, w, h, Math.max(noiseS * 2.2, noiseS + 10));
   m.outside = outside.worst;
   const structural = m.fill >= 0.9 && m.solidity >= 0.93 && m.borderTouch < 0.02 && m.aspect >= 1.2 && m.aspect <= 3.0 &&
-    (!hint || m.containment > 0.9) && outside.ok && isConvex(best.quad);
+    (!hint || m.containment > 0.9) && outside.ok && isConvex(best.quad) && !best.unsure;
+  m.unsure = best.unsure;
   let confidence = 'none';
   if (best.score >= 0.25) confidence = 'low';
   if (structural && ((best.score >= 0.7 && agree >= 1) || best.score >= 0.88)) confidence = 'high';
@@ -732,7 +794,7 @@ function explain(m, hint) {
   if (m.borderTouch >= 0.02) return 'Banknote berührt den Bildrand';
   if (hint && m.containment <= 0.9) return 'Banknote liegt nicht im Rahmen';
   if (m.fill < 0.9 || m.solidity < 0.93) return 'Umriss nicht eindeutig';
-  if (m.outsideOk === false) return 'Rand der Banknote nicht eindeutig';
+  if (m.outsideOk === false || m.unsure) return 'Rand der Banknote nicht eindeutig';
   if (m.aspect < 1.2 || m.aspect > 3.0) return 'ungewöhnliches Seitenverhältnis';
   return 'Erkennung unsicher';
 }
@@ -773,15 +835,15 @@ function squareToQuad(q) {
   return (u, v) => { const z = g * u + hh * v + 1; return [(a * u + b * v + c) / z, (d * u + e * v + f) / z]; };
 }
 
-// Schneidet das Viereck aus und entzerrt es zu einem geraden Rechteck (mit 1,5 % Rand).
-function warpQuad(src, quadIn, bg = [255, 255, 255]) {
+// Schneidet das Viereck aus und entzerrt es zu einem geraden Rechteck (mit einstellbarem Rand).
+function warpQuad(src, quadIn, bg = [255, 255, 255], marginFrac = CROP_MARGIN) {
   const quad = orderQuad(quadIn);
   let W = Math.max(dist(quad[0], quad[1]), dist(quad[3], quad[2]));
   let H = Math.max(dist(quad[0], quad[3]), dist(quad[1], quad[2]));
   const lim = MAX_EDGE / Math.max(W, H);
   if (lim < 1) { W *= lim; H *= lim; }
   W = Math.max(8, Math.round(W)); H = Math.max(8, Math.round(H));
-  const m = Math.round(CROP_MARGIN * Math.max(W, H));
+  const m = Math.round(marginFrac * Math.max(W, H));
   const OW = W + 2 * m, OH = H + 2 * m;
   const map = squareToQuad(quad);
   const S = sourcePixels(src), sd = S.data, SW = S.width, SH = S.height;

@@ -139,3 +139,9 @@ body.overlay-open { overflow: hidden; }
 #ed-canvas { position: absolute; inset: 0; touch-action: none; }
 .ed-bottom { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; padding: 10px 14px calc(env(safe-area-inset-bottom) + 14px); }
 .ed-bottom .btn { min-height: 54px; font-size: 16px; padding: 0 8px; }
+
+.settings { margin-top: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.settings summary { font-weight: 600; min-height: 48px; display: flex; align-items: center; cursor: pointer; }
+.setting { display: flex; flex-direction: column; gap: 8px; padding: 6px 0; }
+.setting input[type=range] { width: 100%; accent-color: var(--accent); height: 32px; }
+.setting-hint { margin: 0 0 12px; font-size: 13px; color: var(--muted); }

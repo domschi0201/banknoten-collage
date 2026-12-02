@@ -76,6 +76,15 @@
     </section>
 
     <button id="reset" class="btn big ghost" type="button">Neue Banknote</button>
+
+    <details class="settings">
+      <summary>Einstellungen</summary>
+      <label class="setting">
+        <span>Rand um die Banknote: <strong id="margin-val">3 %</strong></span>
+        <input id="margin" type="range" min="0" max="12" step="0.5" value="3">
+      </label>
+      <p class="setting-hint">0 % = genau an der Papierkante, größer = mehr Untergrund sichtbar.</p>
+    </details>
     <p class="privacy">Alle Fotos bleiben auf deinem Gerät. Es wird nichts hochgeladen.</p>
   </main>
 
