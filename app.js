@@ -3,20 +3,30 @@
   const P = window.BNProcessing;
   const JPEG_QUALITY = 0.92;
 
-  const state = {
-    front: { src: null, out: null, rotation: 0, autoCrop: true },
-    back: { src: null, out: null, rotation: 0, autoCrop: true }
-  };
+  const fresh = () => ({ src: null, hint: null, detection: null, quad: null, mode: null, cropped: null, out: null, rotation: 0, autoCrop: true });
+  const state = { front: fresh(), back: fresh() };
   let collageBlob = null, collageUrl = null, collageGen = 0;
 
   const $ = (s, el = document) => el.querySelector(s);
   const slots = {};
   document.querySelectorAll('.slot').forEach((el) => { slots[el.dataset.side] = el; });
+  const tick = () => new Promise((r) => setTimeout(r, 30));
 
   function setStatus(side, text, cls) {
     const s = $('.status', slots[side]);
     s.textContent = text || '';
     s.className = 'status' + (cls ? ' ' + cls : '');
+  }
+
+  function setBusy(side, on) { $('.busy', slots[side]).hidden = !on; }
+
+  // Zuschnitt neu berechnen (nur wenn sich Viereck/Einstellung ändert)
+  function rebuild(side) {
+    const st = state[side];
+    if (!st.src) return;
+    st.cropped = st.autoCrop && st.quad ? P.warpQuad(st.src, st.quad, (st.detection && st.detection.bg) || [255, 255, 255]) : st.src;
+    render(side);
+    updateCollage();
   }
 
   function render(side) {
@@ -25,22 +35,53 @@
       el.classList.remove('has-photo');
       $('.preview', el).hidden = true;
       $('.rotate', el).disabled = true;
+      $('.adjust', el).disabled = true;
       setStatus(side, '');
       return;
     }
-    const { canvas, detection } = P.processPhoto(st.src, st);
-    st.out = canvas;
+    st.out = P.rotateQuarter(st.cropped, st.rotation);
     const pv = $('.preview', el);
-    pv.width = canvas.width; pv.height = canvas.height;
-    pv.getContext('2d').drawImage(canvas, 0, 0);
+    pv.width = st.out.width; pv.height = st.out.height;
+    pv.getContext('2d').drawImage(st.out, 0, 0);
     pv.hidden = false;
     el.classList.add('has-photo');
     $('.rotate', el).disabled = false;
+    $('.adjust', el).disabled = false;
     if (!st.autoCrop) setStatus(side, 'Originalbild (Zuschnitt aus)');
-    else if (detection && detection.ok) {
-      const a = Math.abs(Math.round(detection.angle * 10) / 10);
-      setStatus(side, '✓ Banknote erkannt' + (a ? ' · um ' + String(a).replace('.', ',') + '° begradigt' : ''), 'ok');
-    } else setStatus(side, 'Keine Banknote sicher erkannt – Originalbild wird verwendet. (' + (detection ? detection.reason : '') + ')', 'warn');
+    else if (st.mode === 'auto') setStatus(side, '✓ Banknote sicher erkannt und begradigt', 'ok');
+    else if (st.mode === 'manual') setStatus(side, '✓ Zuschnitt von dir bestätigt', 'ok');
+    else setStatus(side, 'Ganzes Bild wird verwendet');
+  }
+
+  // Erkennung; bei Unsicherheit entscheidet der Nutzer im Ecken-Editor
+  async function autoCrop(side) {
+    const st = state[side];
+    setBusy(side, true);
+    await tick();
+    let det;
+    try { det = P.detectNote(st.src, { hint: st.hint }); } catch (e) { det = { confidence: 'none', reason: 'Fehler' }; }
+    setBusy(side, false);
+    st.detection = det;
+    if (det.confidence === 'high') {
+      st.quad = det.quad; st.mode = 'auto';
+      rebuild(side);
+      return;
+    }
+    const msg = det.confidence === 'low'
+      ? 'Bitte prüfen (' + det.reason + '): Liegen die Punkte genau auf den Ecken? Sonst verschieben.'
+      : 'Keine Banknote sicher erkannt. Bitte die vier Punkte auf die Ecken ziehen.';
+    await askUser(side, det.quad || det.suggestion || P.defaultQuad(st.src, st.hint), msg);
+  }
+
+  async function askUser(side, startQuad, msg) {
+    const st = state[side];
+    const res = await window.BNEditor.open(st.src, startQuad, msg);
+    if (res.full) { st.quad = null; st.mode = 'full'; }
+    else { st.quad = res.quad; st.mode = 'manual'; st.autoCrop = true; $('.autocrop', slots[side]).checked = true; }
+    setBusy(side, true);
+    await tick();
+    rebuild(side);
+    setBusy(side, false);
   }
 
   function updateCollage() {
@@ -55,7 +96,6 @@
       collageUrl = URL.createObjectURL(blob);
       $('#collage-img').src = collageUrl;
       res.hidden = false;
-      $('#hint').hidden = true;
     }, 'image/jpeg', JPEG_QUALITY);
   }
 
@@ -65,24 +105,25 @@
     collageUrl = null; collageBlob = null;
   }
 
+  async function setPhoto(side, canvas, hint) {
+    const st = state[side];
+    Object.assign(st, fresh(), { autoCrop: $('.autocrop', slots[side]).checked });
+    st.src = canvas; st.hint = hint || null;
+    if (st.autoCrop) await autoCrop(side);
+    else { st.mode = 'full'; rebuild(side); }
+  }
+
   async function handleFile(side, file) {
     if (!file) return;
-    const el = slots[side];
-    const busy = $('.busy', el);
-    busy.hidden = false;
+    if (window.BNCamera.isOpen()) window.BNCamera.close(null);
+    setBusy(side, true);
     setStatus(side, '');
-    // dem Browser kurz Zeit zum Anzeigen geben
-    await new Promise((r) => setTimeout(r, 30));
-    try {
-      state[side].src = await P.loadPhoto(file);
-      state[side].rotation = 0;
-      render(side);
-      updateCollage();
-    } catch (e) {
-      setStatus(side, 'Foto konnte nicht geladen werden. Bitte erneut versuchen.', 'warn');
-    } finally {
-      busy.hidden = true;
-    }
+    await tick();
+    let canvas;
+    try { canvas = await P.loadPhoto(file); }
+    catch (e) { setBusy(side, false); setStatus(side, 'Foto konnte nicht geladen werden. Bitte erneut versuchen.', 'warn'); return; }
+    setBusy(side, false);
+    await setPhoto(side, canvas, null);
   }
 
   Object.keys(slots).forEach((side) => {
@@ -94,13 +135,27 @@
         handleFile(side, f);
       });
     });
+    $('.drop', el).addEventListener('click', async () => {
+      const shot = await window.BNCamera.open('cam-' + side);
+      if (shot) await setPhoto(side, shot.canvas, shot.hint);
+    });
     $('.rotate', el).addEventListener('click', () => {
       state[side].rotation = (state[side].rotation + 1) % 4;
       render(side); updateCollage();
     });
+    $('.adjust', el).addEventListener('click', () => {
+      const st = state[side];
+      if (!st.src) return;
+      const d = st.detection || {};
+      const q = st.quad || d.quad || d.suggestion || P.defaultQuad(st.src, st.hint);
+      askUser(side, q, 'Ziehe die vier Punkte genau auf die Ecken der Banknote.');
+    });
     $('.autocrop', el).addEventListener('change', (e) => {
-      state[side].autoCrop = e.target.checked;
-      render(side); updateCollage();
+      const st = state[side];
+      st.autoCrop = e.target.checked;
+      if (!st.src) return;
+      if (st.autoCrop && !st.quad) autoCrop(side);
+      else rebuild(side);
     });
   });
 
@@ -129,7 +184,7 @@
 
   $('#reset').addEventListener('click', () => {
     ['front', 'back'].forEach((side) => {
-      Object.assign(state[side], { src: null, out: null, rotation: 0, autoCrop: true });
+      state[side] = fresh();
       $('.autocrop', slots[side]).checked = true;
       render(side);
     });

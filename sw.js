@@ -1,8 +1,8 @@
 // Service Worker: speichert die App für die Offline-Nutzung.
 // Bei Änderungen an der App die Versionsnummer erhöhen.
-const CACHE = 'banknoten-collage-v1';
+const CACHE = 'banknoten-collage-v2';
 const FILES = [
-  './', 'index.html', 'styles.css', 'app.js', 'processing.js', 'manifest.json',
+  './', 'index.html', 'styles.css', 'app.js', 'processing.js', 'camera.js', 'editor.js', 'manifest.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'icons/icon-maskable-512.png', 'icons/favicon-32.png'
 ];
