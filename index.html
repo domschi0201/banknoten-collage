@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Banknoten-Collage</title>
+  <meta name="description" content="Vorder- und Rückseite einer Banknote fotografieren und als Collage speichern – alles lokal auf dem Gerät.">
+  <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16181c" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Banknoten">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/favicon-32.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Banknoten-Collage</h1>
+    <p class="sub">Vorder- und Rückseite fotografieren – fertig.</p>
+  </header>
+
+  <main>
+    <section class="slots">
+      <div class="slot" data-side="front">
+        <label class="drop" for="cam-front">
+          <span class="drop-empty">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1.5 2H20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3.5L9 4z"/><circle cx="12" cy="12.5" r="3.6"/></svg>
+            <strong>Vorderseite</strong>
+            <small>Tippen zum Fotografieren</small>
+          </span>
+          <canvas class="preview" hidden></canvas>
+          <span class="busy" hidden>Wird verarbeitet …</span>
+        </label>
+        <input id="cam-front" class="file" type="file" accept="image/*" capture="environment">
+        <input id="gal-front" class="file" type="file" accept="image/*">
+        <div class="tools">
+          <label class="btn small" for="gal-front">Aus Galerie</label>
+          <button class="btn small rotate" type="button" disabled>⟳ 90°</button>
+          <label class="toggle"><input type="checkbox" class="autocrop" checked> Automatisch zuschneiden</label>
+        </div>
+        <p class="status" aria-live="polite"></p>
+      </div>
+
+      <div class="slot" data-side="back">
+        <label class="drop" for="cam-back">
+          <span class="drop-empty">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1.5 2H20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3.5L9 4z"/><circle cx="12" cy="12.5" r="3.6"/></svg>
+            <strong>Rückseite</strong>
+            <small>Tippen zum Fotografieren</small>
+          </span>
+          <canvas class="preview" hidden></canvas>
+          <span class="busy" hidden>Wird verarbeitet …</span>
+        </label>
+        <input id="cam-back" class="file" type="file" accept="image/*" capture="environment">
+        <input id="gal-back" class="file" type="file" accept="image/*">
+        <div class="tools">
+          <label class="btn small" for="gal-back">Aus Galerie</label>
+          <button class="btn small rotate" type="button" disabled>⟳ 90°</button>
+          <label class="toggle"><input type="checkbox" class="autocrop" checked> Automatisch zuschneiden</label>
+        </div>
+        <p class="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section id="result" class="result" hidden>
+      <h2>Collage</h2>
+      <img id="collage-img" alt="Collage aus Vorder- und Rückseite">
+      <button id="save" class="btn primary big" type="button">Als Bild speichern</button>
+      <p id="hint" class="hint" hidden>Bild gedrückt halten → „Zu Fotos hinzufügen“</p>
+    </section>
+
+    <button id="reset" class="btn big ghost" type="button">Neue Banknote</button>
+    <p class="privacy">Alle Fotos bleiben auf deinem Gerät. Es wird nichts hochgeladen.</p>
+  </main>
+
+  <script src="processing.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

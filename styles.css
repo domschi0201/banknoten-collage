@@ -1,0 +1,108 @@
+[hidden] { display: none !important; }
+:root {
+  --bg: #f4f1ea;
+  --card: #ffffff;
+  --text: #1d1f23;
+  --muted: #6b6f76;
+  --line: #d9d4c8;
+  --accent: #1f5f8b;
+  --accent-text: #ffffff;
+  --ok: #2e7d4f;
+  --warn: #a8641a;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 18px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181c;
+    --card: #22252b;
+    --text: #eceef1;
+    --muted: #9aa0a8;
+    --line: #363a42;
+    --accent: #4fa3d9;
+    --accent-text: #0d1b26;
+    --ok: #6cc890;
+    --warn: #e5a55c;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  -webkit-tap-highlight-color: transparent;
+}
+.top { padding: 18px 0 8px; }
+h1 { font-size: 26px; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 20px; margin: 0 0 12px; }
+.sub { margin: 4px 0 0; color: var(--muted); }
+main { max-width: 720px; margin: 0 auto; }
+.top { max-width: 720px; margin: 0 auto; }
+
+.slots { display: grid; gap: 16px; margin-top: 12px; }
+@media (min-width: 700px) { .slots { grid-template-columns: 1fr 1fr; } }
+
+.slot {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 12px;
+  box-shadow: var(--shadow);
+}
+.drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 190px;
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bg) 60%, var(--card));
+}
+.slot.has-photo .drop { border-style: solid; border-color: transparent; background: transparent; min-height: 0; }
+.drop-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 24px; text-align: center; }
+.drop-empty svg { width: 46px; height: 46px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; }
+.drop-empty strong { font-size: 22px; }
+.drop-empty small { color: var(--muted); font-size: 15px; }
+.slot.has-photo .drop-empty { display: none; }
+.preview { display: block; width: 100%; height: auto; max-height: 60vh; object-fit: contain; border-radius: 8px; }
+.busy {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--card) 80%, transparent); font-weight: 600;
+}
+.file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; min-height: 44px; padding: 0 4px; }
+.toggle input { width: 22px; height: 22px; accent-color: var(--accent); }
+.status { margin: 6px 2px 0; font-size: 14px; color: var(--muted); min-height: 1.2em; }
+.status.ok { color: var(--ok); }
+.status.warn { color: var(--warn); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  border-radius: 12px;
+  min-height: 44px; padding: 0 16px;
+  cursor: pointer;
+  -webkit-user-select: none; user-select: none;
+}
+.btn:active { transform: scale(.98); }
+.btn:disabled { opacity: .45; }
+.btn.small { font-size: 15px; }
+.btn.big { width: 100%; min-height: 58px; font-size: 19px; border-radius: 14px; }
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.btn.ghost { background: transparent; margin-top: 16px; }
+
+.result { margin-top: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px; box-shadow: var(--shadow); }
+.result img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 14px; -webkit-touch-callout: default; }
+.hint { text-align: center; color: var(--muted); margin: 10px 0 0; }
+.privacy { text-align: center; color: var(--muted); font-size: 13px; margin: 14px 0 0; }
