@@ -4,7 +4,7 @@
 
 const MAX_EDGE = 2000;        // Fotos werden auf diese maximale Kantenlänge verkleinert
 const DETECT_EDGE = 640;      // Arbeitsgröße für die Erkennung
-const CROP_MARGIN = 0.03;     // Standard-Rand um die erkannte Banknote (3 %), in den Einstellungen änderbar
+const CROP_MARGIN = 0;        // Standard-Rand um die erkannte Banknote (0 = genau an der Papierkante), in den Einstellungen änderbar
 
 /* ---------- EXIF-Ausrichtung ---------- */
 
@@ -890,41 +890,55 @@ function rotateQuarter(src, quarter) {
 /* Collage-Einstellungen – hier leicht änderbar */
 const COLLAGE = {
   width: 1600,               // Breite in Pixel
-  padding: 70,               // Außenrand
-  gap: 70,                   // Abstand zwischen den Fotos
-  background: '#ffffff',     // Hintergrundfarbe
-  shadow: { color: 'rgba(0,0,0,0.22)', blur: 28, offsetY: 8 },
-  maxHeightRatio: 1.0        // max. Höhe je Foto relativ zur Innenbreite (für Hochformat)
+  square: true,              // true = quadratisch (1600 × 1600), false = Höhe passt sich an
+  padding: 0.04,             // Außenrand (Anteil der Breite)
+  gap: 0.07,                 // Abstand zwischen Vorder- und Rückseite (Anteil der Breite)
+  background: '#f4f4f4',     // Hintergrundfarbe (z. B. '#ffffff' für reines Weiß)
+  shadow: false,             // dezenter Schatten unter den Scheinen
+  shadowStyle: { color: 'rgba(0,0,0,0.18)', blur: 24, offsetY: 6 }
 };
 
-function buildCollage(front, back, opt = COLLAGE) {
-  const inner = opt.width - 2 * opt.padding;
-  const maxH = inner * opt.maxHeightRatio;
-  const fit = (c) => {
-    const s = Math.min(inner / c.width, maxH / c.height);
-    return { w: Math.round(c.width * s), h: Math.round(c.height * s) };
-  };
-  const a = fit(front), b = fit(back);
-  const height = opt.padding * 2 + a.h + opt.gap + b.h;
-  const out = makeCanvas(opt.width, height);
+function buildCollage(front, back, options = {}) {
+  const opt = Object.assign({}, COLLAGE, options);
+  const W = opt.width;
+  const pad = Math.round(opt.padding * W), gap = Math.round(opt.gap * W);
+  const inner = W - 2 * pad;
+  // beide Scheine auf dieselbe Breite, hochkante Scheine höchstens so hoch wie breit
+  const fit = (c) => { const s = Math.min(inner / c.width, inner / c.height); return { w: c.width * s, h: c.height * s }; };
+  let a = fit(front), b = fit(back);
+  let H;
+  if (opt.square) {
+    H = W;
+    const avail = H - 2 * pad - gap;
+    const f = Math.min(1, avail / (a.h + b.h));
+    a = { w: a.w * f, h: a.h * f }; b = { w: b.w * f, h: b.h * f };
+  } else {
+    H = Math.round(2 * pad + a.h + gap + b.h);
+  }
+  const out = makeCanvas(W, H);
   const ctx = out.getContext('2d');
   ctx.fillStyle = opt.background;
-  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.fillRect(0, 0, W, H);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  const draw = (c, d, y) => {
-    const x = Math.round((opt.width - d.w) / 2);
-    ctx.save();
-    ctx.shadowColor = opt.shadow.color;
-    ctx.shadowBlur = opt.shadow.blur;
-    ctx.shadowOffsetY = opt.shadow.offsetY;
-    ctx.fillStyle = opt.background;
-    ctx.fillRect(x, y, d.w, d.h);   // Fläche für den Schatten
-    ctx.restore();
-    ctx.drawImage(c, x, y, d.w, d.h);
+  const total = a.h + gap + b.h;
+  let y = (H - total) / 2;
+  const draw = (c, d) => {
+    const x = Math.round((W - d.w) / 2), yy = Math.round(y), w = Math.round(d.w), h = Math.round(d.h);
+    if (opt.shadow) {
+      ctx.save();
+      ctx.shadowColor = opt.shadowStyle.color;
+      ctx.shadowBlur = opt.shadowStyle.blur;
+      ctx.shadowOffsetY = opt.shadowStyle.offsetY;
+      ctx.fillStyle = opt.background;
+      ctx.fillRect(x, yy, w, h);
+      ctx.restore();
+    }
+    ctx.drawImage(c, x, yy, w, h);
+    y += d.h + gap;
   };
-  draw(front, a, opt.padding);
-  draw(back, b, opt.padding + a.h + opt.gap);
+  draw(front, a);
+  draw(back, b);
   return out;
 }
 

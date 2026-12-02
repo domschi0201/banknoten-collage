@@ -4,9 +4,10 @@
   const JPEG_QUALITY = 0.92;
 
   // Einstellungen (bleiben auf dem Gerät gespeichert)
-  const settings = { margin: 3 };
-  try { Object.assign(settings, JSON.parse(localStorage.getItem('bn-settings') || '{}')); } catch (e) { /* egal */ }
-  const saveSettings = () => { try { localStorage.setItem('bn-settings', JSON.stringify(settings)); } catch (e) { /* egal */ } };
+  const settings = { margin: 0, square: true, shadow: false, white: false };
+  try { Object.assign(settings, JSON.parse(localStorage.getItem('bn-settings-v2') || '{}')); } catch (e) { /* egal */ }
+  const saveSettings = () => { try { localStorage.setItem('bn-settings-v2', JSON.stringify(settings)); } catch (e) { /* egal */ } };
+  const collageOptions = () => ({ square: settings.square, shadow: settings.shadow, background: settings.white ? '#ffffff' : P.COLLAGE.background });
 
   const fresh = () => ({ src: null, hint: null, detection: null, quad: null, mode: null, cropped: null, out: null, rotation: 0, autoCrop: true });
   const state = { front: fresh(), back: fresh() };
@@ -93,7 +94,7 @@
     const res = $('#result');
     const gen = ++collageGen;
     if (!state.front.out || !state.back.out) { res.hidden = true; clearCollage(); return; }
-    const c = P.buildCollage(state.front.out, state.back.out);
+    const c = P.buildCollage(state.front.out, state.back.out, collageOptions());
     clearCollage();
     c.toBlob((blob) => {
       if (gen !== collageGen || !blob) return; // veraltet (z. B. nach „Neue Banknote“)
@@ -207,6 +208,12 @@
   marginInput.addEventListener('change', () => {
     settings.margin = +marginInput.value; saveSettings();
     ['front', 'back'].forEach((side) => { if (state[side].src) rebuild(side); });
+  });
+
+  [['#opt-square', 'square'], ['#opt-shadow', 'shadow'], ['#opt-white', 'white']].forEach(([sel, key]) => {
+    const el = $(sel);
+    el.checked = !!settings[key];
+    el.addEventListener('change', () => { settings[key] = el.checked; saveSettings(); updateCollage(); });
   });
 
   if ('serviceWorker' in navigator) {

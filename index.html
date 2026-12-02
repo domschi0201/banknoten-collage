@@ -80,10 +80,13 @@
     <details class="settings">
       <summary>Einstellungen</summary>
       <label class="setting">
-        <span>Rand um die Banknote: <strong id="margin-val">3 %</strong></span>
-        <input id="margin" type="range" min="0" max="12" step="0.5" value="3">
+        <span>Rand um die Banknote: <strong id="margin-val">0 %</strong></span>
+        <input id="margin" type="range" min="0" max="12" step="0.5" value="0">
       </label>
       <p class="setting-hint">0 % = genau an der Papierkante, größer = mehr Untergrund sichtbar.</p>
+      <label class="toggle"><input type="checkbox" id="opt-square" checked> Quadratisches Bild</label>
+      <label class="toggle"><input type="checkbox" id="opt-shadow"> Schatten unter den Scheinen</label>
+      <label class="toggle"><input type="checkbox" id="opt-white"> Reinweißer Hintergrund (sonst hellgrau)</label>
     </details>
     <p class="privacy">Alle Fotos bleiben auf deinem Gerät. Es wird nichts hochgeladen.</p>
   </main>
