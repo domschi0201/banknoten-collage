@@ -15,7 +15,8 @@
   const errBox = document.getElementById('cam-error');
   const errNative = document.getElementById('cam-error-native');
 
-  let stream = null, resolver = null, liveTimer = null, liveQuad = null, liveOk = false, guide = null;
+  let stream = null, resolver = null, liveTimer = null, liveQuad = null, liveOk = false, guide = null, label = '';
+  const baseMsg = () => (label ? label + ' – ' : '') + 'Banknote in den Rahmen legen';
 
   function layout() {
     const r = el.getBoundingClientRect();
@@ -88,7 +89,7 @@
         const det = P.detectNote(c, { hint: hintNormalized(), fast: true });
         liveOk = det.confidence === 'high';
         liveQuad = liveOk ? det.quad.map(([x, y]) => [x / sc * m.s + m.ox, y / sc * m.s + m.oy]) : null;
-        msg.textContent = liveOk ? 'Banknote erkannt – jetzt auslösen' : 'Banknote in den Rahmen legen';
+        msg.textContent = liveOk ? (label ? label + ' – ' : '') + 'erkannt, jetzt auslösen' : baseMsg();
         msg.classList.toggle('ok', liveOk);
         draw();
       } catch (e) { /* Live-Erkennung ist nur eine Hilfe */ }
@@ -127,10 +128,14 @@
 
   /** Öffnet die Kamera. nativeInputId: ID des System-Kamera-Inputs (Fallback).
       Ergebnis: {canvas, hint} | null (abgebrochen / System-Kamera gewählt) */
-  async function open(nativeInputId) {
-    if (resolver) close(null);
-    nativeBtn.htmlFor = nativeInputId;
-    errNative.htmlFor = nativeInputId;
+  async function open(nativeInputId, opts = {}) {
+    if (resolver) close(null, true);
+    label = opts.label || '';
+    nativeBtn.htmlFor = nativeInputId || '';
+    errNative.htmlFor = nativeInputId || '';
+    nativeBtn.style.visibility = nativeInputId ? '' : 'hidden';
+    errNative.hidden = !nativeInputId;
+    cancel.textContent = opts.series && opts.count ? 'Fertig (' + opts.count + ')' : 'Abbrechen';
     el.hidden = false;
     errBox.hidden = true;
     shutter.disabled = true;
@@ -154,7 +159,7 @@
       await video.play().catch(() => {});
       await new Promise((r) => (video.videoWidth ? r() : video.addEventListener('loadedmetadata', r, { once: true })));
       shutter.disabled = false;
-      msg.textContent = 'Banknote in den Rahmen legen';
+      msg.textContent = baseMsg();
       layout();
       liveTimer = setTimeout(liveDetect, 300);
     } catch (e) {

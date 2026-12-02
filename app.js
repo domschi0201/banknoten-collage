@@ -4,11 +4,18 @@
   const JPEG_QUALITY = 0.92;
 
   // Einstellungen (bleiben auf dem Gerät gespeichert)
-  const settings = { margin: 0, square: true, shadow: false, white: false, frameCam: true, shortcut: false };
+  const settings = { margin: 1.5, square: true, shadow: false, white: false, frameCam: true, shortcut: false };
   const SHORTCUT_NAME = 'Banknote sichern';
-  try { Object.assign(settings, JSON.parse(localStorage.getItem('bn-settings-v2') || '{}')); } catch (e) { /* egal */ }
-  const saveSettings = () => { try { localStorage.setItem('bn-settings-v2', JSON.stringify(settings)); } catch (e) { /* egal */ } };
+  try {
+    const v3 = localStorage.getItem('bn-settings-v3');
+    if (v3) Object.assign(settings, JSON.parse(v3));
+    else { Object.assign(settings, JSON.parse(localStorage.getItem('bn-settings-v2') || '{}')); settings.margin = 1.5; }
+  } catch (e) { /* egal */ }
+  const saveSettings = () => { try { localStorage.setItem('bn-settings-v3', JSON.stringify(settings)); } catch (e) { /* egal */ } };
+  const listeners = [];
+  const notify = (key) => listeners.forEach((fn) => fn(key));
   const collageOptions = () => ({ square: settings.square, shadow: settings.shadow, background: settings.white ? '#ffffff' : P.COLLAGE.background });
+  window.BNApp = { settings, collageOptions, onChange: (fn) => listeners.push(fn) };
 
   const fresh = () => ({ src: null, hint: null, detection: null, quad: null, mode: null, cropped: null, out: null, rotation: 0, autoCrop: true });
   const state = { front: fresh(), back: fresh() };
@@ -231,6 +238,7 @@
   marginInput.addEventListener('change', () => {
     settings.margin = +marginInput.value; saveSettings();
     ['front', 'back'].forEach((side) => { if (state[side].src) rebuild(side); });
+    notify('margin');
   });
 
   [['#opt-square', 'square'], ['#opt-shadow', 'shadow'], ['#opt-white', 'white'], ['#opt-framecam', 'frameCam'], ['#opt-shortcut', 'shortcut']].forEach(([sel, key]) => {
@@ -239,9 +247,17 @@
     el.addEventListener('change', () => {
       settings[key] = el.checked; saveSettings();
       if (key !== 'frameCam') updateCollage();
+      if (key !== 'frameCam' && key !== 'shortcut') notify(key);
       if (key === 'shortcut') $('#shortcut-help').open = el.checked;
     });
   });
+
+  // Umschalten: eine Banknote / mehrere Banknoten
+  document.querySelectorAll('.modes button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.modes button').forEach((x) => x.classList.toggle('active', x === b));
+    $('#single-mode').hidden = b.dataset.mode !== 'single';
+    $('#batch-mode').hidden = b.dataset.mode !== 'batch';
+  }));
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

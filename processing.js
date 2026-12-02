@@ -4,7 +4,7 @@
 
 const MAX_EDGE = 2000;        // Fotos werden auf diese maximale Kantenlänge verkleinert
 const DETECT_EDGE = 640;      // Arbeitsgröße für die Erkennung
-const CROP_MARGIN = 0;        // Standard-Rand um die erkannte Banknote (0 = genau an der Papierkante), in den Einstellungen änderbar
+const CROP_MARGIN = 0.015;    // Standard-Rand um die erkannte Banknote (1,5 %), in den Einstellungen änderbar
 
 /* ---------- EXIF-Ausrichtung ---------- */
 
@@ -51,6 +51,44 @@ function readExifOrientation(buffer) {
     }
   } catch (e) { /* ignorieren */ }
   return 1;
+}
+
+// Aufnahmezeitpunkt (EXIF DateTimeOriginal) als Zeitstempel in ms, sonst null
+function readExifDate(buffer) {
+  try {
+    const v = new DataView(buffer);
+    if (v.getUint16(0) !== 0xFFD8) return null;
+    let off = 2;
+    while (off + 4 < v.byteLength) {
+      const marker = v.getUint16(off), size = v.getUint16(off + 2);
+      if (marker === 0xFFE1 && v.getUint32(off + 4) === 0x45786966) {
+        const tiff = off + 10, little = v.getUint16(tiff) === 0x4949;
+        const ifd = (start) => {
+          const n = v.getUint16(start, little), out = {};
+          for (let i = 0; i < n; i++) { const e = start + 2 + i * 12; out[v.getUint16(e, little)] = { count: v.getUint32(e + 4, little), val: v.getUint32(e + 8, little) }; }
+          return out;
+        };
+        const ifd0 = ifd(tiff + v.getUint32(tiff + 4, little));
+        let dt = null, sub = 0;
+        const str = (t) => { let s = ''; for (let i = 0; i < t.count - 1; i++) s += String.fromCharCode(v.getUint8(tiff + t.val + i)); return s; };
+        if (ifd0[0x8769]) {
+          const ex = ifd(tiff + ifd0[0x8769].val);
+          if (ex[0x9003]) dt = str(ex[0x9003]);
+          if (ex[0x9291] && ex[0x9291].count > 1) {
+            const t = ex[0x9291]; let s2 = '';
+            if (t.count <= 4) { for (let i = 0; i < t.count - 1; i++) s2 += String.fromCharCode((t.val >> (little ? 8 * i : 24 - 8 * i)) & 255); } else s2 = str(t);
+            sub = parseFloat('0.' + s2.replace(/\D/g, '')) || 0;
+          }
+        }
+        if (!dt && ifd0[0x0132]) dt = str(ifd0[0x0132]);
+        const m = dt && dt.match(/(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
+        return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() + sub * 1000 : null;
+      }
+      if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA) break;
+      off += 2 + size;
+    }
+  } catch (e) { /* ignorieren */ }
+  return null;
 }
 
 function loadImageFromBlob(blob) {
@@ -887,6 +925,43 @@ function rotateQuarter(src, quarter) {
   return out;
 }
 
+/* ---------- Merkmale zum Zuordnen von Vorder- und Rückseite ---------- */
+
+// Seitenverhältnis, Farbverteilung und Papierfarbe am Rand einer zugeschnittenen Banknote
+function noteFeatures(canvas, marginFrac = 0) {
+  const sc = 160 / Math.max(canvas.width, canvas.height);
+  const w = Math.max(8, Math.round(canvas.width * sc)), h = Math.max(8, Math.round(canvas.height * sc));
+  const c = makeCanvas(w, h), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data;
+  const mx = Math.round(marginFrac * Math.max(w, h));
+  const iw = w - 2 * mx, ih = h - 2 * mx;
+  const hist = new Float64Array(16);
+  let pr = 0, pg = 0, pb = 0, pn = 0;
+  const band = Math.max(2, Math.round(0.06 * Math.min(iw, ih))), skip = Math.max(1, Math.round(0.02 * Math.min(iw, ih)));
+  for (let y = mx; y < h - mx; y++) for (let x = mx; x < w - mx; x++) {
+    const i = (y * w + x) * 4, r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), sat = max ? (max - min) / max : 0;
+    if (sat > 0.18 && max > 0.15) {
+      let hue = max === r ? (g - b) / (max - min) : max === g ? 2 + (b - r) / (max - min) : 4 + (r - g) / (max - min);
+      hue = ((hue * 60) + 360) % 360;
+      hist[Math.floor(hue / 30) % 12] += sat;
+    } else hist[12 + Math.min(3, Math.floor(max * 4))] += 0.5;
+    const ex = Math.min(x - mx, w - mx - 1 - x), ey = Math.min(y - mx, h - mx - 1 - y), e = Math.min(ex, ey);
+    if (e >= skip && e < skip + band) { pr += d[i]; pg += d[i + 1]; pb += d[i + 2]; pn++; }
+  }
+  const tot = hist.reduce((a, b) => a + b, 0) || 1;
+  return { aspect: Math.max(iw, ih) / Math.max(1, Math.min(iw, ih)), hist: Array.from(hist, (v) => v / tot), paper: pn ? [pr / pn, pg / pn, pb / pn] : [0, 0, 0] };
+}
+
+// Ähnlichkeit 0..1: wie wahrscheinlich gehören zwei Seiten zur selben Banknote?
+function featureSim(a, b) {
+  const aspect = Math.exp(-Math.abs(Math.log(a.aspect / b.aspect)) / 0.035);
+  let bc = 0; for (let i = 0; i < 16; i++) bc += Math.sqrt(a.hist[i] * b.hist[i]);
+  const paper = Math.exp(-Math.hypot(a.paper[0] - b.paper[0], a.paper[1] - b.paper[1], a.paper[2] - b.paper[2]) / 30);
+  return { total: 0.55 * aspect + 0.3 * bc + 0.15 * paper, aspect, color: bc, paper };
+}
+
 /* Collage-Einstellungen – hier leicht änderbar */
 const COLLAGE = {
   width: 1600,               // Breite in Pixel
@@ -942,4 +1017,4 @@ function buildCollage(front, back, options = {}) {
   return out;
 }
 
-window.BNProcessing = { loadPhoto, detectNote, defaultQuad, warpQuad, orderQuad, rotateQuarter, buildCollage, readExifOrientation, makeCanvas, COLLAGE };
+window.BNProcessing = { readExifDate, noteFeatures, featureSim, loadPhoto, detectNote, defaultQuad, warpQuad, orderQuad, rotateQuarter, buildCollage, readExifOrientation, makeCanvas, COLLAGE };
