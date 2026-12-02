@@ -105,8 +105,19 @@
     liveQuad = null; liveOk = false;
   }
 
-  function close(result) {
-    stop();
+  // Kamera nach einem Foto kurz offen halten: so fragt iOS für die Rückseite nicht erneut nach dem Zugriff
+  const KEEP_MS = 120000;
+  let keepTimer = null;
+  const streamAlive = () => stream && stream.getVideoTracks().some((t) => t.readyState === 'live');
+  function release() { if (keepTimer) clearTimeout(keepTimer); keepTimer = null; stop(); }
+
+  function close(result, keep) {
+    if (liveTimer) clearTimeout(liveTimer);
+    liveTimer = null; liveQuad = null; liveOk = false;
+    if (keep && streamAlive()) {
+      if (keepTimer) clearTimeout(keepTimer);
+      keepTimer = setTimeout(release, KEEP_MS);
+    } else release();
     el.hidden = true;
     document.body.classList.remove('overlay-open');
     window.removeEventListener('resize', layout);
@@ -130,13 +141,16 @@
     const promise = new Promise((res) => { resolver = res; });
     requestAnimationFrame(layout);
     try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nicht unterstützt');
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }
-      });
-      if (!resolver) { stop(); return promise; }
-      video.srcObject = stream;
+      if (keepTimer) { clearTimeout(keepTimer); keepTimer = null; }
+      if (!streamAlive()) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nicht unterstützt');
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }
+        });
+      }
+      if (!resolver) { close(null, true); return promise; }
+      if (video.srcObject !== stream) video.srcObject = stream;
       await video.play().catch(() => {});
       await new Promise((r) => (video.videoWidth ? r() : video.addEventListener('loadedmetadata', r, { once: true })));
       shutter.disabled = false;
@@ -162,13 +176,13 @@
     const hint = hintNormalized();
     el.classList.add('flash');
     setTimeout(() => el.classList.remove('flash'), 180);
-    close({ canvas: c, hint });
+    close({ canvas: c, hint }, true);
   });
-  cancel.addEventListener('click', () => close(null));
+  cancel.addEventListener('click', () => close(null, true));
   document.getElementById('cam-error-cancel').addEventListener('click', () => close(null));
   // Wahl der System-Kamera: Ansicht schließen, das Foto kommt über den normalen Datei-Input
   [nativeBtn, errNative].forEach((b) => b.addEventListener('click', () => setTimeout(() => close(null), 0)));
-  document.addEventListener('visibilitychange', () => { if (document.hidden && resolver) close(null); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (resolver) close(null); else release(); } });
 
-  window.BNCamera = { open, close, isOpen: () => !!resolver };
+  window.BNCamera = { open, close, release, isOpen: () => !!resolver };
 })();

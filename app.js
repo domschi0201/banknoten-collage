@@ -4,14 +4,15 @@
   const JPEG_QUALITY = 0.92;
 
   // Einstellungen (bleiben auf dem Gerät gespeichert)
-  const settings = { margin: 0, square: true, shadow: false, white: false };
+  const settings = { margin: 0, square: true, shadow: false, white: false, frameCam: true, shortcut: false };
+  const SHORTCUT_NAME = 'Banknote sichern';
   try { Object.assign(settings, JSON.parse(localStorage.getItem('bn-settings-v2') || '{}')); } catch (e) { /* egal */ }
   const saveSettings = () => { try { localStorage.setItem('bn-settings-v2', JSON.stringify(settings)); } catch (e) { /* egal */ } };
   const collageOptions = () => ({ square: settings.square, shadow: settings.shadow, background: settings.white ? '#ffffff' : P.COLLAGE.background });
 
   const fresh = () => ({ src: null, hint: null, detection: null, quad: null, mode: null, cropped: null, out: null, rotation: 0, autoCrop: true });
   const state = { front: fresh(), back: fresh() };
-  let collageBlob = null, collageUrl = null, collageGen = 0;
+  let collageBlob = null, collagePng = null, collageUrl = null, collageGen = 0;
 
   const $ = (s, el = document) => el.querySelector(s);
   const slots = {};
@@ -102,13 +103,15 @@
       collageUrl = URL.createObjectURL(blob);
       $('#collage-img').src = collageUrl;
       res.hidden = false;
+      // Für den Kurzbefehl zusätzlich als PNG (die Zwischenablage auf dem iPhone kann nur PNG)
+      if (settings.shortcut) c.toBlob((png) => { if (gen === collageGen) collagePng = png; }, 'image/png');
     }, 'image/jpeg', JPEG_QUALITY);
   }
 
   function clearCollage() {
     $('#hint').hidden = true;
     if (collageUrl) URL.revokeObjectURL(collageUrl);
-    collageUrl = null; collageBlob = null;
+    collageUrl = null; collageBlob = null; collagePng = null;
   }
 
   async function setPhoto(side, canvas, hint) {
@@ -142,8 +145,13 @@
       });
     });
     $('.drop', el).addEventListener('click', async () => {
+      // Ohne Rahmen-Kamera direkt die iPhone-Kamera (fragt nie nach dem Kamerazugriff)
+      if (!settings.frameCam) { document.getElementById('cam-' + side).click(); return; }
       const shot = await window.BNCamera.open('cam-' + side);
-      if (shot) await setPhoto(side, shot.canvas, shot.hint);
+      if (shot) {
+        await setPhoto(side, shot.canvas, shot.hint);
+        if (state.front.src && state.back.src) window.BNCamera.release();
+      }
     });
     $('.rotate', el).addEventListener('click', () => {
       state[side].rotation = (state[side].rotation + 1) % 4;
@@ -170,8 +178,22 @@
     return 'banknote-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + '.jpg';
   }
 
+  async function saveViaShortcut() {
+    // Bild in die Zwischenablage, dann Kurzbefehl starten; der legt es direkt in Fotos ab
+    if (!collagePng || !navigator.clipboard || !window.ClipboardItem) return false;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': collagePng })]);
+    } catch (e) { return false; }
+    window.location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT_NAME) + '&input=clipboard';
+    $('#hint').textContent = 'Wird über den Kurzbefehl „' + SHORTCUT_NAME + '“ in Fotos gesichert. Zurück zur App: oben links auf „◀ Banknoten“ tippen.';
+    $('#hint').hidden = false;
+    return true;
+  }
+
   $('#save').addEventListener('click', async () => {
     if (!collageBlob) return;
+    if (settings.shortcut && await saveViaShortcut()) return;
+    $('#hint').textContent = 'Bild gedrückt halten → „Zu Fotos hinzufügen“';
     const file = new File([collageBlob], fileName(), { type: 'image/jpeg' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
@@ -195,6 +217,7 @@
       render(side);
     });
     collageGen++;
+    window.BNCamera.release();
     clearCollage();
     $('#collage-img').removeAttribute('src');
     $('#result').hidden = true;
@@ -210,10 +233,14 @@
     ['front', 'back'].forEach((side) => { if (state[side].src) rebuild(side); });
   });
 
-  [['#opt-square', 'square'], ['#opt-shadow', 'shadow'], ['#opt-white', 'white']].forEach(([sel, key]) => {
+  [['#opt-square', 'square'], ['#opt-shadow', 'shadow'], ['#opt-white', 'white'], ['#opt-framecam', 'frameCam'], ['#opt-shortcut', 'shortcut']].forEach(([sel, key]) => {
     const el = $(sel);
     el.checked = !!settings[key];
-    el.addEventListener('change', () => { settings[key] = el.checked; saveSettings(); updateCollage(); });
+    el.addEventListener('change', () => {
+      settings[key] = el.checked; saveSettings();
+      if (key !== 'frameCam') updateCollage();
+      if (key === 'shortcut') $('#shortcut-help').open = el.checked;
+    });
   });
 
   if ('serviceWorker' in navigator) {
